@@ -8,6 +8,10 @@
 // few hours, so "automatic" means within a few hours of the calendar edit.
 //
 // The rules:
+//   * events shown as "Free" are not gatherings. In Dec 2026 a host's
+//     out-of-town trips landed on this calendar as all-day events, which
+//     Google marks Free by default; every real gathering is timed and Busy.
+//     A Free event counts as absent, so a row already made for one is hidden;
 //   * the calendar can hold the same gathering twice (on Sep 30 2026 every
 //     upcoming event was added a second time, each copy with its own UID).
 //     Of the events on one date whose titles start the same way, only the
@@ -65,7 +69,7 @@ async function sync(env) {
   const feed = [];
   for (const g of parseIcs(text)
     .map((ev) => gathering(ev))
-    .filter((g) => g && !g.cancelled)
+    .filter((g) => g && !g.cancelled && !g.free)
     .sort((a, b) => a.created.localeCompare(b.created))) {
     if (!feed.some((f) => sameGathering(f, g))) feed.push(g);
   }
@@ -80,7 +84,7 @@ async function sync(env) {
   ).all();
   const seen = new Set();
 
-  for (const { uid, cancelled, created, modified, ...g } of feed) {
+  for (const { uid, cancelled, free, created, modified, ...g } of feed) {
     seen.add(uid);
     const row = rows.find((r) => r.calendar_uid === uid) || adoptable(rows, g);
     if (!row) {
@@ -158,6 +162,7 @@ function gathering(ev) {
   return {
     uid: get('UID'),
     cancelled: get('STATUS') === 'CANCELLED',
+    free: get('TRANSP') === 'TRANSPARENT',
     created: get('CREATED'),
     // "20260910T163552Z" → "2026-09-10 16:35:52", the shape of updated_at.
     modified: get('LAST-MODIFIED').replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, '$1-$2-$3 $4:$5:$6'),
