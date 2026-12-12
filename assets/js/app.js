@@ -370,6 +370,10 @@ function eventView(state) {
   const total = price ? `$${price * state.qty}` : 'Free';
   // A paid event with no Stripe link must not silently become a free RSVP.
   const ticketingUnavailable = price > 0 && !g.stripeUrl;
+  // The event's own Facebook page, when the admin or the calendar supplied one.
+  // ticketPending already leads with this link, so don't show it twice there.
+  const fb = (g.facebookUrl || '').trim();
+  const showFb = /^https?:\/\//i.test(fb) && (g.past || !ticketingUnavailable);
   const panel = g.past
     ? ticketPast()
     : state.purchased
@@ -402,6 +406,7 @@ function eventView(state) {
             ${tag('Come alone welcome', { tone: 'cyan' })}
             ${(g.tags || []).map((t) => tag(t, { outlined: true })).join('')}
           </div>
+          ${showFb ? `<a class="btn btn--outline event-detail__fb" href="${esc(fb)}" target="_blank" rel="noopener noreferrer">${ICONS.facebook}View on Facebook</a>` : ''}
         </div>
         <aside class="ticket">${panel}</aside>
       </div>
