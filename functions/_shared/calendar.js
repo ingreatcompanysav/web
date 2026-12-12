@@ -11,7 +11,9 @@
 //   * events shown as "Free" are not gatherings. In Dec 2026 a host's
 //     out-of-town trips landed on this calendar as all-day events, which
 //     Google marks Free by default; every real gathering is timed and Busy.
-//     A Free event counts as absent, so a row already made for one is hidden;
+//     They never become rows, and an upcoming row whose event turns Free is
+//     deleted, so it leaves the admin too — unless it has RSVPs, in which case
+//     it is only hidden;
 //   * the calendar can hold the same gathering twice (on Sep 30 2026 every
 //     upcoming event was added a second time, each copy with its own UID).
 //     Of the events on one date whose titles start the same way, only the
@@ -66,10 +68,11 @@ async function sync(env) {
   if (!/^BEGIN:VCALENDAR/m.test(text)) {
     throw new Error(`CALENDAR_ICS_URL is not a calendar feed (got ${res.headers.get('content-type') || 'unknown type'}) — use the "address in iCal format" from the calendar's settings`);
   }
+  const all = parseIcs(text).map((ev) => gathering(ev)).filter(Boolean);
+  const freeUids = new Set(all.filter((g) => g.free).map((g) => g.uid));
   const feed = [];
-  for (const g of parseIcs(text)
-    .map((ev) => gathering(ev))
-    .filter((g) => g && !g.cancelled && !g.free)
+  for (const g of all
+    .filter((g) => !g.cancelled && !g.free)
     .sort((a, b) => a.created.localeCompare(b.created))) {
     if (!feed.some((f) => sameGathering(f, g))) feed.push(g);
   }
@@ -105,6 +108,12 @@ async function sync(env) {
 
   for (const r of rows) {
     if (r.calendar_uid && !seen.has(r.calendar_uid) && r.event_date >= todayIso) {
+      if (freeUids.has(r.calendar_uid)) {
+        await env.DB.prepare(
+          'DELETE FROM events WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM rsvps WHERE event_id = ?1)'
+        ).bind(r.id).run();
+      }
+      // Does nothing to a row just deleted.
       await env.DB.prepare('UPDATE events SET hidden = 1 WHERE id = ?').bind(r.id).run();
     }
   }
